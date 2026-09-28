@@ -13,6 +13,7 @@ This client uses an undocumented local HTTP API. It provides live readings for p
 
 > **Disclaimer:** Use at your own risk. No liability for damages or malfunctions.
 
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/lmaertin)
 
 ## Features
 
