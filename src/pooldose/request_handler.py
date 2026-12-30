@@ -3,6 +3,7 @@
 """Request Handler for async API client for SEKO Pooldose."""
 
 import asyncio
+import ast
 import json
 import logging
 import re
@@ -295,23 +296,47 @@ class RequestHandler:  # pylint: disable=too-many-instance-attributes
                 if close_session:
                     await session.close()
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            # aiohttp can include the response body and WiFi credentials in this exception.
             text = str(err)
-            text = text.replace("\\\\n", "").replace("\\\\t", "")
-            json_start = text.find("{")
-            json_end = text.rfind("}") + 1
-            if json_start != -1 and json_end != -1:
+            fallback_data: Any = None
+            parse_failed = False
+            bytes_match = re.search(r"b'(?:\\.|[^'\\])*'|b\"(?:\\.|[^\"\\])*\"", text)
+            if bytes_match:
                 try:
-                    data = json.loads(text[json_start:json_end])
-                except json.JSONDecodeError:
-                    _LOGGER.error("Failed to parse JSON from WiFi station error response: %s", err)
-                    return RequestStatus.UNKNOWN_ERROR, None
+                    # Recover the original bytes before parsing the JSON payload.
+                    response_body = ast.literal_eval(bytes_match.group())
+                    fallback_data = json.loads(response_body)
+                except (ValueError, SyntaxError, UnicodeDecodeError):
+                    _LOGGER.error(
+                        "Failed to parse JSON from WiFi station error response (%s)",
+                        type(err).__name__,
+                    )
+                    parse_failed = True
             else:
-                _LOGGER.error("Failed to fetch WiFi station info: %s", err)
+                text = text.replace("\\\\n", "").replace("\\\\t", "")
+                json_start = text.find("{")
+                json_end = text.rfind("}") + 1
+                if json_start != -1 and json_end != -1:
+                    try:
+                        fallback_data = json.loads(text[json_start:json_end])
+                    except json.JSONDecodeError:
+                        _LOGGER.error(
+                            "Failed to parse JSON from WiFi station error response (%s)",
+                            type(err).__name__,
+                        )
+                        parse_failed = True
+                else:
+                    _LOGGER.error(
+                        "Failed to fetch WiFi station info (%s)",
+                        type(err).__name__,
+                    )
+                    parse_failed = True
+            if parse_failed:
                 return RequestStatus.UNKNOWN_ERROR, None
-            if not data:
+            if not fallback_data:
                 _LOGGER.error("No data found for WiFi station info")
                 return RequestStatus.NO_DATA, None
-            return RequestStatus.SUCCESS, data
+            return RequestStatus.SUCCESS, fallback_data
 
     async def get_access_point(self) -> Tuple[RequestStatus, Optional[AccessPointDict]]:
         """

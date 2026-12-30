@@ -561,6 +561,75 @@ class TestWifiStationParsing:
             assert data == {"SSID": "TestWiFi", "IP": "192.168.1.100"}
 
     @pytest.mark.asyncio
+    async def test_get_wifi_station_parses_bytes_repr_with_escaped_characters(self):
+        """Test that JSON in a bytes repr is decoded before parsing."""
+        handler = RequestHandler("192.168.1.1")
+        payload = {
+            "SSID": 'Pool "quoted" \\ café',
+            "KEY": "secret123",
+            "IP": "192.168.1.100",
+        }
+        error_msg = f"Data after Connection: close:\n\n  {json.dumps(payload, ensure_ascii=False).encode()!r}"
+
+        mock_session = MagicMock()
+        mock_session.close = AsyncMock()
+
+        with patch.object(handler, '_get_session', return_value=(mock_session, True)):
+            async_cm = AsyncMock()
+            async_cm.__aenter__.side_effect = aiohttp.ClientError(error_msg)
+            mock_session.post = MagicMock(return_value=async_cm)
+
+            status, data = await handler.get_wifi_station()
+
+        assert status == RequestStatus.SUCCESS
+        assert data == payload
+
+    @pytest.mark.asyncio
+    async def test_get_wifi_station_does_not_log_malformed_response_body(self, caplog):
+        """Test that malformed response contents are not included in logs."""
+        handler = RequestHandler("192.168.1.1")
+        error_msg = (
+            "Data after Connection: close:\n\n  "
+            "b'{\"SSID\": \"SecretNetwork\", \"KEY\": \"SecretPassword\", broken}'"
+        )
+
+        mock_session = MagicMock()
+        mock_session.close = AsyncMock()
+
+        with patch.object(handler, '_get_session', return_value=(mock_session, True)):
+            async_cm = AsyncMock()
+            async_cm.__aenter__.side_effect = aiohttp.ClientError(error_msg)
+            mock_session.post = MagicMock(return_value=async_cm)
+
+            status, data = await handler.get_wifi_station()
+
+        assert status == RequestStatus.UNKNOWN_ERROR
+        assert data is None
+        assert "SecretNetwork" not in caplog.text
+        assert "SecretPassword" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_get_wifi_station_does_not_log_error_without_json(self, caplog):
+        """Test that exception messages without JSON are not included in logs."""
+        handler = RequestHandler("192.168.1.1")
+        error_msg = "Unexpected response containing SecretNetwork and SecretPassword"
+
+        mock_session = MagicMock()
+        mock_session.close = AsyncMock()
+
+        with patch.object(handler, '_get_session', return_value=(mock_session, True)):
+            async_cm = AsyncMock()
+            async_cm.__aenter__.side_effect = aiohttp.ClientError(error_msg)
+            mock_session.post = MagicMock(return_value=async_cm)
+
+            status, data = await handler.get_wifi_station()
+
+        assert status == RequestStatus.UNKNOWN_ERROR
+        assert data is None
+        assert "SecretNetwork" not in caplog.text
+        assert "SecretPassword" not in caplog.text
+
+    @pytest.mark.asyncio
     async def test_get_wifi_station_timeout_error(self):
         """Test that get_wifi_station() handles asyncio.TimeoutError."""
         handler = RequestHandler("192.168.1.1")
