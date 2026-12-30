@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.16] - 2026-12-30
+
+### Fixed
+
+- Fixed #62 by preventing raw WiFi station error responses, including credentials,
+  from being written to logs and by decoding embedded response bytes before JSON parsing.
+
 ## [0.9.15] - 2026-09-25
 
 ### Fixed
